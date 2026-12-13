@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR 錯誤更正實驗室：Reed–Solomon 損壞復原</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b26;--panel2:#1e2536;--ink:#e9ecf7;--muted:#a3aed0;--acc:#ffd43b;--acc2:#4cc9f0;--good:#51cf66;--bad:#ff6b6b;--warn:#ffa94d;--line:#2e3852}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:linear-gradient(160deg,#0d1117,#141a2e 60%,#1a1430);color:var(--ink);min-height:100vh}
+header{padding:28px 16px 8px;text-align:center}h1{margin:0;font-size:clamp(1.4rem,4.5vw,2.3rem)}h1 .a{color:var(--acc)}
+.sub{color:var(--muted);max-width:820px;margin:10px auto 0;line-height:1.65;font-size:.95rem}
+main{max-width:1080px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:1.08rem;color:var(--acc)}.card h3{margin:14px 0 8px;font-size:.98rem;color:var(--acc2)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{margin:2px 0}
+label{color:var(--muted);font-size:.9rem}
+input[type=text],input[type=number],select{background:#0a0e18;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:1rem;font-family:inherit}
+input[type=range]{accent-color:var(--acc);flex:1;min-width:120px}
+input.grow{flex:1;min-width:160px}
+button{background:var(--acc);color:#2e2100;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;font-size:.95rem}
+button.alt{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}button.blue{background:var(--acc2);color:#06222e}
+button.on{outline:3px solid var(--acc2);outline-offset:1px}
+button:hover{filter:brightness(1.1)}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.stat{background:#0a0e18;border:1px solid var(--line);border-radius:10px;padding:8px 14px;text-align:center;min-width:104px;flex:1}
+.stat b{display:block;font-size:1.15rem;color:var(--acc)}.stat span{font-size:.76rem;color:var(--muted)}
+.note{color:var(--muted);line-height:1.7;font-size:.92rem}.note code{background:#0a0e18;padding:1px 6px;border-radius:5px;color:var(--acc2)}
+.warnbox{background:#2e2108;border:1px solid var(--warn);border-radius:10px;padding:10px 14px;line-height:1.65;font-size:.92rem}
+.okbox{background:#0e2a16;border:1px solid var(--good);border-radius:10px;padding:10px 14px;line-height:1.65}
+.failbox{background:#2e1116;border:1px solid var(--bad);border-radius:10px;padding:10px 14px;line-height:1.65}
+.gridwrap{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+#qrGrid{display:grid;grid-template-columns:repeat(25,1fr);gap:0;width:min(92vw,470px);aspect-ratio:1;background:#fff;padding:10px;border-radius:10px;touch-action:none;user-select:none;-webkit-user-select:none}
+.mod{aspect-ratio:1;cursor:crosshair}
+.mod.black{background:#111}.mod.white{background:#fff}
+.mod.finder{cursor:not-allowed}
+.mod.pad{background:repeating-linear-gradient(45deg,#d7dce8 0 3px,#eef1f8 3px 6px)}
+.mod.pad.black{background:repeating-linear-gradient(45deg,#5a6378 0 3px,#39415a 3px 6px)}
+.mod.erased{background:repeating-linear-gradient(45deg,#ff6b6b 0 4px,#ffd9d9 4px 8px)!important}
+.mod.flipped{box-shadow:inset 0 0 0 2px var(--warn)}
+.mod.corrected{box-shadow:inset 0 0 0 2px var(--good)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--muted);margin-top:8px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:center}
+th{background:var(--panel2);color:var(--acc2)}
+tr.sel td{background:#2a2410;color:var(--acc);font-weight:700}
+.bytes{display:flex;flex-wrap:wrap;gap:5px}
+.byte{background:#0a0e18;border:1px solid var(--line);border-radius:7px;padding:5px 7px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;text-align:center;min-width:46px}
+.byte small{display:block;color:var(--muted);font-size:.64rem}
+.byte.ecc{border-color:var(--acc2);color:var(--acc2)}
+.byte.erased{border-color:var(--bad);color:var(--bad)}
+.byte.error{border-color:var(--warn);color:var(--warn)}
+.byte.fixed{border-color:var(--good);color:var(--good)}
+.meter{height:18px;background:#0a0e18;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:8px 0}
+.meter>div{height:100%;background:linear-gradient(90deg,var(--good),var(--warn) 70%,var(--bad));transition:width .25s}
+.bigmsg{font-size:1.25rem;font-weight:800;word-break:break-all}
+footer{color:var(--muted);font-size:.85rem;line-height:1.7;padding:8px 16px 32px;max-width:1080px;margin:0 auto}
+@media(max-width:640px){.stat{min-width:84px}button{padding:9px 12px}}
+</style>
+</head>
+<body>
+<header>
+<h1>QR 錯誤更正實驗室 <span class="a">Reed–Solomon 損壞復原</span></h1>
+<p class="sub">QR code 被刮花、沾污、遮住一角，為什麼還掃得出來？因為它在資料後面加了一段
+<strong>Reed–Solomon 錯誤更正碼（ECC）</strong>。這個實驗室用真正的 GF(256) 有限體運算編碼一則短訊息，
+讓你親手用筆刷破壞模組，再看解碼器如何把原文救回來——以及超過容量時如何失敗。</p>
+</header>
+<main>
+
+<section class="card">
+<div class="warnbox">⚠️ <strong>教學模型，不是可掃描的 QR code。</strong>下方 25×25 網格借用了 QR 的定位圖案（finder pattern）外觀，
+但版面配置、遮罩與格式資訊都是簡化版，手機相機掃不出來。真正實作的部分是底層的
+Reed–Solomon 編碼／解碼數學（GF(256)、生成多項式、校驗子、Berlekamp–Massey），與真實 QR 使用同一套原理。</div>
+</section>
+
+<section class="card">
+<h2>1️⃣ 編碼：訊息 → 資料碼字 + ECC 碼字</h2>
+<div class="row">
+<label for="msgIn">訊息</label>
+<input type="text" id="msgIn" class="grow" value="HELLO QR!" maxlength="60">
+<button id="encodeBtn">重新編碼</button>
+</div>
+<div class="row" id="levelRow" style="margin-top:10px">
+<label>錯誤更正等級</label>
+<button class="alt lvl" data-level="L">L</button>
+<button class="alt lvl" data-level="M">M</button>
+<button class="alt lvl" data-level="Q">Q</button>
+<button class="alt lvl" data-level="H">H</button>
+<span class="note" id="levelInfo"></span>
+</div>
+<table style="margin-top:12px">
+<thead><tr><th>等級</th><th>真實 QR 約略容忍損壞</th><th>本模型 ECC 碼字 nsym</th><th>資料碼字 k</th><th>最多可修「錯誤」e</th><th>最多可修「抹除」s</th></tr></thead>
+<tbody id="levelTable"></tbody>
+</table>
+<p class="note">本模型固定總碼字 n = 40 bytes。等級越高，ECC 佔越多、能裝的訊息越短，但能承受的損壞越大——這正是真實 QR 的取捨。
+「錯誤」是位置未知、值被改掉的碼字；「抹除（erasure）」是位置已知、值遺失的碼字（例如被貼紙遮住，掃描器知道哪裡讀不到）。
+抹除比較便宜：修一個抹除只需 1 份 ECC，修一個錯誤需要 2 份。</p>
+<div class="stats">
+<div class="stat"><b id="stN">40</b><span>總碼字 n (bytes)</span></div>
+<div class="stat"><b id="stK">–</b><span>資料碼字 k</span></div>
+<div class="stat"><b id="stNsym">–</b><span>ECC 碼字 nsym = n−k</span></div>
+<div class="stat"><b id="stDist">–</b><span>最小距離 d = nsym+1</span></div>
+</div>
+<h3>碼字（hex）— 藍框為 ECC，滑鼠停留可看編號</h3>
+<div class="bytes" id="byteRow"></div>
+<p class="note" id="genPoly"></p>
+</section>
+
+<section class="card">
+<h2>2️⃣ 破壞：用筆刷損壞模組</h2>
+<div class="gridwrap">
+<div>
+<div id="qrGrid" aria-label="教學用 QR-like 模組網格"></div>
+<div class="legend">
+<span><span class="sw" style="background:#111"></span>黑模組</span>
+<span><span class="sw" style="background:#fff"></span>白模組</span>
+<span><span class="sw" style="background:repeating-linear-gradient(45deg,#ff6b6b 0 4px,#ffd9d9 4px 8px)"></span>抹除（位置已知）</span>
+<span><span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--warn)"></span>翻轉（錯誤，位置未知）</span>
+<span><span class="sw" style="background:repeating-linear-gradient(45deg,#d7dce8 0 3px,#eef1f8 3px 6px)"></span>填充模組（非資料）</span>
+</div>
+</div>
+<div style="flex:1;min-width:260px">
+<div class="row">
+<label>筆刷</label>
+<button class="alt brush on" data-brush="erase">🧽 抹除</button>
+<button class="alt brush" data-brush="flip">🔀 翻轉</button>
+<button class="alt brush" data-brush="restore">↩️ 修復模組</button>
+</div>
+<div class="row">
+<label>筆刷大小</label>
+<button class="alt bsize on" data-size="1">1×1</button>
+<button class="alt bsize" data-size="3">3×3</button>
+<button class="alt bsize" data-size="5">5×5</button>
+</div>
+<h3>隨機損壞</h3>
+<div class="row">
+<input type="range" id="dmgRange" min="0" max="70" value="20">
+<b id="dmgLab">20%</b>
+</div>
+<div class="row">
+<button class="blue" id="randEraseBtn">隨機污損抹除（連續區塊）</button>
+<button class="blue" id="randFlipBtn">隨機污損翻轉</button>
+<button class="alt" id="randScatterBtn">隨機散布抹除</button>
+<button class="alt" id="clearBtn">清除全部損壞</button>
+</div>
+<p class="note">試試同樣百分比下「連續區塊」vs「散布」：散布的損壞會波及更多不同的 byte，
+同樣面積殺傷力大得多——真實 QR 用區塊交錯（interleaving）正是為了把連續刮傷打散到各區塊。</p>
+<p class="note">在網格上按住拖曳即可塗抹。定位圖案（角落三個大方塊）不可破壞——真實掃描器靠它們定位，
+它們壞了通常整張就掃不到，這也是簡化模型與真實 QR 的差異之一。斜紋填充模組不含資料，損壞它們不影響解碼。</p>
+<p class="note">注意損壞的單位換算：只要一個 byte 裡有任一模組被抹除，整個 byte 就算一個抹除；
+翻轉則是該 byte 的值被改掉，算一個錯誤（同一 byte 翻很多 bit 仍只算一個錯誤——這是 RS 以 byte 為單位的特性）。</p>
+</div>
+</div>
+</section>
+
+<section class="card">
+<h2>3️⃣ 解碼：校驗子 → 定位 → 更正</h2>
+<div class="stats">
+<div class="stat"><b id="stE">0</b><span>錯誤碼字 e（教學視角）</span></div>
+<div class="stat"><b id="stS">0</b><span>抹除碼字 s</span></div>
+<div class="stat"><b id="stUsed">0</b><span>2e + s</span></div>
+<div class="stat"><b id="stCap">–</b><span>容量 nsym = d−1</span></div>
+</div>
+<div class="meter"><div id="capBar" style="width:0%"></div></div>
+<p class="note">更正條件：<code>2e + s ≤ nsym = d − 1</code>（d 為最小距離）。錯誤要先「找位置」再「改值」，所以花雙倍；
+抹除位置已知，只需補值。接收端實際上只知道 s，e 是解碼器自己找出來的——上方 e 是教學視角的地面真相。</p>
+<h3>校驗子 syndromes S<sub>i</sub> = R(α<sup>i</sup>)</h3>
+<div class="bytes" id="synRow"></div>
+<p class="note">把收到的碼字多項式 R(x) 代入生成多項式的根 α<sup>0</sup>…α<sup>nsym−1</sup>。
+全部為 0 表示碼字合法（沒損壞，或損壞恰好變成另一組合合法碼字）；非 0 的校驗子就是解碼器定位錯誤的線索。</p>
+<div id="decodeOut"></div>
+</section>
+
+<section class="card">
+<h2>🧮 數學速覽：GF(256) 與 Reed–Solomon</h2>
+<p class="note"><strong>GF(256)</strong> 是有 256 個元素的有限體，每個元素剛好是一個 byte。
+加法就是 XOR；乘法用本原多項式 <code>x⁸+x⁴+x³+x²+1 (0x11D)</code> 做模運算，並用對數／指數表加速——
+這正是 QR 規格使用的參數，本原元 α = 2。</p>
+<p class="note"><strong>編碼</strong>：生成多項式 <code>g(x) = ∏(x − α<sup>i</sup>)</code>（i = 0…nsym−1）。
+ECC 是資料多項式乘上 x<sup>nsym</sup> 後除以 g(x) 的餘式，附加在資料後面，使整個碼字多項式能被 g(x) 整除。</p>
+<p class="note"><strong>解碼</strong>（本頁真實實作）：①算校驗子；②抹除定位多項式先消去抹除的影響（modified syndromes）；
+③Berlekamp–Massey 由校驗子序列求錯誤定位多項式；④Chien 搜尋逐一檢查每個位置是否為根，找出錯誤位置；
+⑤解 Vandermonde 線性系統求每個錯誤的幅度並 XOR 修正；⑥重算校驗子確認全為 0。</p>
+<p class="note"><strong>超過容量會怎樣？</strong>可能解碼失敗（定位不到足夠的根、或修正後校驗子仍非 0），
+也可能「誤校正」成另一組合合法碼字而渾然不覺——試著在 H 等級抹除超過 nsym 個 byte，或翻轉超過 nsym/2 個 byte 看看。
+真實 QR 還會把資料切成多個區塊交錯（interleaving），讓局部刮傷分散到各區塊；本模型是單一區塊，所以集中損壞的殺傷力比真實 QR 大。</p>
+</section>
+
+</main>
+<footer>
+<strong>免責聲明：</strong>本網站為教育與學習用途的互動示範，所有運算皆在瀏覽器本機執行，不蒐集、不上傳任何資料。
+網格為簡化教學模型、<strong>不是可掃描的 QR code</strong>，請勿用於產生正式 QR 碼；正式應用請使用經完整測試的 QR / Reed–Solomon 函式庫。
+等級容忍百分比為真實 QR 的約略值，實際可復原程度取決於損壞分布與區塊交錯方式。
+</footer>
+
+<script>
+"use strict";
+/* ================= GF(256), primitive poly 0x11D, generator alpha=2 (QR parameters) ================= */
+var GF_EXP=new Array(512),GF_LOG=new Array(256);
+(function(){var x=1;for(var i=0;i<255;i++){GF_EXP[i]=x;GF_LOG[x]=i;x<<=1;if(x&0x100)x^=0x11d;}for(var j=255;j<512;j++)GF_EXP[j]=GF_EXP[j-255];})();
+function gfMul(a,b){return (a&&b)?GF_EXP[GF_LOG[a]+GF_LOG[b]]:0;}
+function gfDiv(a,b){if(b===0)throw new Error("GF division by zero");return a?GF_EXP[(GF_LOG[a]-GF_LOG[b]+255)%255]:0;}
+function gfPow(a,p){if(p===0)return 1;if(a===0)return 0;return GF_EXP[(GF_LOG[a]*p)%255];}
+function gfInverse(a){if(a===0)throw new Error("GF inverse of zero");return GF_EXP[255-GF_LOG[a]];}
+/* polynomials: coefficients highest-degree first, except where noted ascending */
+function polyMul(p,q){var r=new Array(p.length+q.length-1).fill(0);for(var i=0;i<p.length;i++)for(var j=0;j<q.length;j++)r[i+j]^=gfMul(p[i],q[j]);return r;}
+function polyEval(p,x){var y=p[0];for(var i=1;i<p.length;i++)y=gfMul(y,x)^p[i];return y;}
+function rsGeneratorPoly(nsym){var g=[1];for(var i=0;i<nsym;i++)g=polyMul(g,[1,gfPow(2,i)]);return g;}
+function rsEncode(data,nsym){
+  var gen=rsGeneratorPoly(nsym),out=data.slice();
+  for(var i=0;i<nsym;i++)out.push(0);
+  for(var k=0;k<data.length;k++){var coef=out[k];if(coef!==0){for(var j=1;j<gen.length;j++)out[k+j]^=gfMul(gen[j],coef);}}
+  for(var m=0;m<data.length;m++)out[m]=data[m];
+  return out;
+}
+function rsSyndromes(codeword,nsym){var s=[];for(var i=0;i<nsym;i++)s.push(polyEval(codeword,gfPow(2,i)));return s;}
+/* Berlekamp-Massey over GF(256): seq satisfies S_n + c1 S_{n-1}+...+cL S_{n-L}=0.
+   Returns ascending locator C=[1,c1,...,cL]. */
+function berlekampMassey(seq){
+  var C=[1],B=[1],L=0,m=1,b=1;
+  for(var n=0;n<seq.length;n++){
+    var d=seq[n];
+    for(var i=1;i<=L;i++)d^=gfMul(C[i]||0,seq[n-i]);
+    if(d===0){m++;continue;}
+    var T=C.slice(),coef=gfDiv(d,b);
+    while(C.length<B.length+m)C.push(0);
+    for(var j=0;j<B.length;j++)C[j+m]^=gfMul(coef,B[j]);
+    if(2*L<=n){L=n+1-L;B=T;b=d;m=1;}else{m++;}
+  }
+  C=C.slice(0,L+1);while(C.length<L+1)C.push(0);
+  return {locator:C,L:L};
+}
+/* Solve sum_j Y_j * X_j^i = S_i (i=0..t-1) over GF(256) by Gaussian elimination. */
+function solveMagnitudes(X,S){
+  var t=X.length,A=[],i,j;
+  for(i=0;i<t;i++){var row=[];for(j=0;j<t;j++)row.push(gfPow(X[j],i));row.push(S[i]);A.push(row);}
+  for(var col=0;col<t;col++){
+    var piv=-1;for(var r=col;r<t;r++)if(A[r][col]!==0){piv=r;break;}
+    if(piv<0)return null;
+    var tmp=A[col];A[col]=A[piv];A[piv]=tmp;
+    var inv=gfInverse(A[col][col]);
+    for(j=col;j<=t;j++)A[col][j]=gfMul(A[col][j],inv);
+    for(r=0;r<t;r++){if(r!==col&&A[r][col]!==0){var f=A[r][col];for(j=col;j<=t;j++)A[r][j]^=gfMul(f,A[col][j]);}}
+  }
+  return A.map(function(row){return row[t];});
+}
+/* Decode received codeword. erasurePositions: indices (0=leftmost) known lost.
+   Returns {ok, corrected, errorPositions, erasurePositions, syndromes, reason}. */
+function rsDecode(received,nsym,erasurePositions){
+  erasurePositions=(erasurePositions||[]).slice();
+  var n=received.length,synd=rsSyndromes(received,nsym);
+  var res={ok:false,corrected:null,errorPositions:[],erasurePositions:erasurePositions,syndromes:synd,reason:""};
+  if(erasurePositions.length>nsym){res.reason="抹除數超過 ECC 容量";return res;}
+  if(synd.every(function(v){return v===0;})){res.ok=true;res.corrected=received.slice();return res;}
+  function Xof(pos){return gfPow(2,n-1-pos);}
+  /* erasure locator (ascending): prod (1 + X_j x) */
+  var eraLoc=[1];
+  erasurePositions.forEach(function(p){var X=Xof(p),nl=new Array(eraLoc.length+1).fill(0);
+    for(var i=0;i<eraLoc.length;i++){nl[i]^=eraLoc[i];nl[i+1]^=gfMul(eraLoc[i],X);}eraLoc=nl;});
+  /* modified syndromes: coefficients s..nsym-1 of S(x)*eraLoc(x) */
+  var conv=new Array(nsym).fill(0);
+  for(var a=0;a<nsym;a++)for(var bb=0;bb<eraLoc.length&&a+bb<nsym;bb++)conv[a+bb]^=gfMul(synd[a],eraLoc[bb]);
+  var seq=conv.slice(erasurePositions.length);
+  var bm=berlekampMassey(seq),L=bm.L,C=bm.locator;
+  if(2*L+erasurePositions.length>nsym){res.reason="錯誤數超過更正容量（2e+s > nsym）";return res;}
+  /* Chien search: position p is an error iff C(1/X_p)=0 */
+  var errPos=[];
+  for(var p=0;p<n;p++){
+    if(erasurePositions.indexOf(p)>=0)continue;
+    var xInv=gfInverse(Xof(p)),acc=0,xp=1;
+    for(var i2=0;i2<C.length;i2++){acc^=gfMul(C[i2],xp);xp=gfMul(xp,xInv);}
+    if(acc===0)errPos.push(p);
+  }
+  if(errPos.length!==L){res.reason="找不到足夠的錯誤位置（損壞超過容量）";return res;}
+  var allPos=erasurePositions.concat(errPos);
+  var Y=solveMagnitudes(allPos.map(Xof),synd);
+  if(!Y){res.reason="幅度線性系統無解";return res;}
+  var corrected=received.slice();
+  allPos.forEach(function(pos,idx){corrected[pos]^=Y[idx];});
+  if(!rsSyndromes(corrected,nsym).every(function(v){return v===0;})){res.reason="修正後校驗子仍非 0（損壞超過容量）";return res;}
+  res.ok=true;res.corrected=corrected;res.errorPositions=errPos.slice().sort(function(x,y){return x-y;});
+  return res;
+}
+/* ================= message <-> data codewords ================= */
+function utf8Encode(str){var out=[];for(var i=0;i<str.length;i++){var c=str.codePointAt(i);if(c>0xffff)i++;
+  if(c<0x80)out.push(c);else if(c<0x800)out.push(0xc0|(c>>6),0x80|(c&0x3f));
+  else if(c<0x10000)out.push(0xe0|(c>>12),0x80|((c>>6)&0x3f),0x80|(c&0x3f));
+  else out.push(0xf0|(c>>18),0x80|((c>>12)&0x3f),0x80|((c>>6)&0x3f),0x80|(c&0x3f));}return out;}
+function utf8Decode(bytes){var out="",i=0;while(i<bytes.length){var b=bytes[i],cp,len;
+  if(b<0x80){cp=b;len=1;}else if((b&0xe0)===0xc0){cp=b&0x1f;len=2;}
+  else if((b&0xf0)===0xe0){cp=b&0x0f;len=3;}else if((b&0xf8)===0xf0){cp=b&0x07;len=4;}
+  else{out+="�";i++;continue;}
+  if(i+len>bytes.length){out+="�";break;}
+  var valid=true;for(var j=1;j<len;j++){var cb=bytes[i+j];if((cb&0xc0)!==0x80){valid=false;break;}cp=(cp<<6)|(cb&0x3f);}
+  if(!valid||cp>0x10ffff){out+="�";i++;continue;}
+  out+=String.fromCodePoint(cp);i+=len;}return out;}
+var N_TOTAL=40;
+var ECC_LEVELS={
+  L:{nsym:6, approx:"約 7%"},
+  M:{nsym:12,approx:"約 15%"},
+  Q:{nsym:20,approx:"約 25%"},
+  H:{nsym:24,approx:"約 30%"}
+};
+function encodeMessage(text,level){
+  var nsym=ECC_LEVELS[level].nsym,k=N_TOTAL-nsym;
+  var payload=utf8Encode(text),truncated=false;
+  if(payload.length>k-1){payload=payload.slice(0,k-1);truncated=true;}
+  var data=[payload.length].concat(payload),pad=[0xec,0x11],pi=0;
+  while(data.length<k)data.push(pad[pi++%2]);
+  return {level:level,nsym:nsym,k:k,n:N_TOTAL,data:data,codeword:rsEncode(data,nsym),truncated:truncated};
+}
+function decodeDataBytes(data){
+  if(!data||!data.length)return "";
+  var len=Math.min(data[0],data.length-1);
+  return utf8Decode(data.slice(1,1+len));
+}
+function capacity(nsym){return {maxErrors:Math.floor(nsym/2),maxErasures:nsym,canCorrect:function(e,s){return 2*e+s<=nsym;}};}
+/* ================= simplified QR-like layout (teaching model) ================= */
+var SIZE=25;
+function isReserved(r,c){
+  if(r<8&&c<8)return true;
+  if(r<8&&c>=SIZE-8)return true;
+  if(r>=SIZE-8&&c<8)return true;
+  if(r===6||c===6)return true;
+  return false;
+}
+function finderValue(r,c){
+  function inBox(br,bc){var dr=r-br,dc=c-bc;
+    if(dr<0||dr>6||dc<0||dc>6)return null;
+    if(dr===0||dr===6||dc===0||dc===6)return 1;
+    if(dr>=2&&dr<=4&&dc>=2&&dc<=4)return 1;
+    return 0;}
+  var v=inBox(0,0);if(v!==null)return v;
+  v=inBox(0,SIZE-7);if(v!==null)return v;
+  v=inBox(SIZE-7,0);if(v!==null)return v;
+  if(r===6||c===6)return ((r+c)%2===0)?1:0;
+  return 0;
+}
+function buildLayout(){
+  var order=[],up=true;
+  for(var col=SIZE-1;col>0;col-=2){
+    if(col===6)col--;
+    for(var i=0;i<SIZE;i++){
+      var r=up?(SIZE-1-i):i;
+      for(var dc=0;dc<2;dc++){
+        var c=col-dc;
+        if(!isReserved(r,c))order.push({r:r,c:c});
+      }
+    }
+    up=!up;
+  }
+  return order;
+}
+var LAYOUT=buildLayout();
+function maskBit(r,c){return ((r+c)%2===0)?1:0;}
+/* modules: 2D array of displayed 0/1 (data modules masked). */
+function modulesFromCodeword(codeword){
+  var mods=[],r,c;
+  for(r=0;r<SIZE;r++){mods.push(new Array(SIZE).fill(0));for(c=0;c<SIZE;c++)if(isReserved(r,c))mods[r][c]=finderValue(r,c);}
+  LAYOUT.forEach(function(cell,idx){
+    var bit;
+    if(idx<codeword.length*8)bit=(codeword[idx>>3]>>(7-(idx&7)))&1;
+    else bit=((cell.r*7+cell.c*13)%5<2)?1:0;
+    mods[cell.r][cell.c]=bit^maskBit(cell.r,cell.c);
+  });
+  return mods;
+}
+/* Read codeword back from modules given damage map {"r,c":"erase"|"flip"}.
+   Flips are already reflected in modules; erasures mark whole bytes. */
+function readCodeword(modules,damage,nBytes){
+  var bytes=new Array(nBytes).fill(0),erasedBytes={};
+  for(var idx=0;idx<nBytes*8;idx++){
+    var cell=LAYOUT[idx],key=cell.r+","+cell.c;
+    if(damage[key]==="erase"){erasedBytes[idx>>3]=true;continue;}
+    var bit=modules[cell.r][cell.c]^maskBit(cell.r,cell.c);
+    if(bit)bytes[idx>>3]|=(1<<(7-(idx&7)));
+  }
+  var erasures=Object.keys(erasedBytes).map(Number).sort(function(a,b){return a-b;});
+  erasures.forEach(function(p){bytes[p]=0;});
+  return {bytes:bytes,erasures:erasures};
+}
+/* Contiguous square "stain" damage covering roughly pct of data modules,
+   like a sticker or coffee stain. Returns damage map. */
+function randomBlobDamage(pct,mode,rng,nBytes){
+  rng=rng||Math.random;
+  var target=Math.round(nBytes*8*pct/100),dmg={};
+  if(target<=0)return dmg;
+  var side=Math.max(1,Math.ceil(Math.sqrt(target)));
+  var r0=Math.floor(rng()*Math.max(1,SIZE-side)),c0=Math.floor(rng()*Math.max(1,SIZE-side));
+  var dataKeys={};
+  LAYOUT.slice(0,nBytes*8).forEach(function(cell){dataKeys[cell.r+","+cell.c]=true;});
+  for(var r=r0;r<Math.min(SIZE,r0+side);r++)
+    for(var c=c0;c<Math.min(SIZE,c0+side);c++){
+      var key=r+","+c;
+      if(dataKeys[key])dmg[key]=mode;
+    }
+  return dmg;
+}
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6d2b79f5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+/* Randomly damage pct of data modules; returns damage map. mode: "erase"|"flip" */
+function randomDamage(pct,mode,rng,nBytes){
+  rng=rng||Math.random;var cells=LAYOUT.slice(0,nBytes*8),dmg={};
+  var count=Math.round(cells.length*pct/100);
+  for(var i=cells.length-1;i>0;i--){var j=Math.floor(rng()*(i+1)),t=cells[i];cells[i]=cells[j];cells[j]=t;}
+  for(var k=0;k<count;k++)dmg[cells[k].r+","+cells[k].c]=mode;
+  return dmg;
+}
+window.__app={gfMul:gfMul,gfDiv:gfDiv,gfPow:gfPow,gfInverse:gfInverse,polyMul:polyMul,polyEval:polyEval,
+  rsGeneratorPoly:rsGeneratorPoly,rsEncode:rsEncode,rsSyndromes:rsSyndromes,rsDecode:rsDecode,
+  berlekampMassey:berlekampMassey,utf8Encode:utf8Encode,utf8Decode:utf8Decode,
+  ECC_LEVELS:ECC_LEVELS,N_TOTAL:N_TOTAL,encodeMessage:encodeMessage,decodeDataBytes:decodeDataBytes,
+  capacity:capacity,SIZE:SIZE,isReserved:isReserved,buildLayout:buildLayout,LAYOUT:LAYOUT,
+  modulesFromCodeword:modulesFromCodeword,readCodeword:readCodeword,randomDamage:randomDamage,randomBlobDamage:randomBlobDamage,mulberry32:mulberry32,
+  getState:function(){return state;}};
+
+/* ================= UI ================= */
+var state={level:"M",enc:null,modules:null,damage:{},brush:"erase",brushSize:1};
+function $(id){return document.getElementById(id);}
+function hex(b){return b.toString(16).toUpperCase().padStart(2,"0");}
+function buildLevelTable(){
+  var tb=$("levelTable");tb.innerHTML="";
+  Object.keys(ECC_LEVELS).forEach(function(lv){
+    var nsym=ECC_LEVELS[lv].nsym,cap=capacity(nsym),tr=document.createElement("tr");
+    if(lv===state.level)tr.className="sel";
+    tr.innerHTML="<td>"+lv+"</td><td>"+ECC_LEVELS[lv].approx+"</td><td>"+nsym+"</td><td>"+(N_TOTAL-nsym)+"</td><td>"+cap.maxErrors+" bytes</td><td>"+cap.maxErasures+" bytes</td>";
+    tb.appendChild(tr);
+  });
+}
+function encode(){
+  var text=$("msgIn").value;
+  state.enc=encodeMessage(text,state.level);
+  state.modules=modulesFromCodeword(state.enc.codeword);
+  state.damage={};
+  document.querySelectorAll(".lvl").forEach(function(b){b.classList.toggle("on",b.dataset.level===state.level);});
+  $("levelInfo").textContent="等級 "+state.level+"：最多 "+(state.enc.k-1)+" bytes 訊息"+
+    (state.enc.truncated?"（訊息太長，已截斷！）":"");
+  $("stK").textContent=state.enc.k;$("stNsym").textContent=state.enc.nsym;
+  $("stDist").textContent=state.enc.nsym+1;$("stCap").textContent=state.enc.nsym;
+  var gen=rsGeneratorPoly(state.enc.nsym);
+  $("genPoly").innerHTML="生成多項式 g(x) 係數（hex，高次→低次）：<code>"+gen.map(hex).join(" ")+"</code>，根為 α<sup>0</sup>…α<sup>"+(state.enc.nsym-1)+"</sup>。";
+  buildLevelTable();renderGrid();updateDecode();
+}
+function cellClass(r,c){
+  var key=r+","+c,cls="mod "+(state.modules[r][c]?"black":"white");
+  if(isReserved(r,c))cls+=" finder";
+  else{
+    var idx=LAYOUT.findIndex(function(cell){return cell.r===r&&cell.c===c;});
+    if(idx>=state.enc.n*8)cls+=" pad";
+  }
+  if(state.damage[key]==="erase")cls+=" erased";
+  else if(state.damage[key]==="flip")cls+=" flipped";
+  return cls;
+}
+var cellEls=[];
+function renderGrid(){
+  var grid=$("qrGrid");grid.innerHTML="";cellEls=[];
+  for(var r=0;r<SIZE;r++){cellEls.push([]);
+    for(var c=0;c<SIZE;c++){
+      var d=document.createElement("div");
+      d.className=cellClass(r,c);d.dataset.r=r;d.dataset.c=c;
+      grid.appendChild(d);cellEls[r].push(d);
+    }}
+}
+function refreshCells(){
+  for(var r=0;r<SIZE;r++)for(var c=0;c<SIZE;c++)cellEls[r][c].className=cellClass(r,c);
+}
+function paint(r,c){
+  var half=Math.floor(state.brushSize/2),changed=false;
+  for(var dr=-half;dr<=half;dr++)for(var dc=-half;dc<=half;dc++){
+    var rr=r+dr,cc=c+dc;
+    if(rr<0||cc<0||rr>=SIZE||cc>=SIZE||isReserved(rr,cc))continue;
+    var key=rr+","+cc;
+    if(state.brush==="restore"){
+      if(state.damage[key]==="flip")state.modules[rr][cc]^=1;
+      if(state.damage[key]){delete state.damage[key];changed=true;}
+    }else if(state.brush==="erase"){
+      if(state.damage[key]==="flip")state.modules[rr][cc]^=1;
+      if(state.damage[key]!=="erase"){state.damage[key]="erase";changed=true;}
+    }else{ /* flip */
+      if(state.damage[key]==="erase")continue;
+      state.modules[rr][cc]^=1;
+      if(state.damage[key]==="flip")delete state.damage[key];else state.damage[key]="flip";
+      changed=true;
+    }
+  }
+  if(changed){refreshCells();updateDecode();}
+}
+var painting=false;
+function bindGrid(){
+  var grid=$("qrGrid");
+  function pos(e){var t=e.target;if(t&&t.dataset&&t.dataset.r!==undefined)return {r:+t.dataset.r,c:+t.dataset.c};return null;}
+  grid.addEventListener("pointerdown",function(e){var p=pos(e);if(p){painting=true;paint(p.r,p.c);e.preventDefault();}});
+  grid.addEventListener("pointerover",function(e){if(painting){var p=pos(e);if(p)paint(p.r,p.c);}});
+  document.addEventListener("pointerup",function(){painting=false;});
+}
+function updateDecode(){
+  var enc=state.enc,read=readCodeword(state.modules,state.damage,enc.n);
+  var s=read.erasures.length,e=0,i;
+  for(i=0;i<enc.n;i++)if(read.erasures.indexOf(i)<0&&read.bytes[i]!==enc.codeword[i])e++;
+  $("stE").textContent=e;$("stS").textContent=s;$("stUsed").textContent=2*e+s;
+  $("capBar").style.width=Math.min(100,(2*e+s)/enc.nsym*100)+"%";
+  var dec=rsDecode(read.bytes,enc.nsym,read.erasures);
+  /* byte row */
+  var br=$("byteRow");br.innerHTML="";
+  for(i=0;i<enc.n;i++){
+    var d=document.createElement("div"),cls="byte"+(i>=enc.k?" ecc":"");
+    if(read.erasures.indexOf(i)>=0)cls+=" erased";
+    else if(read.bytes[i]!==enc.codeword[i])cls+=" error";
+    if(dec.ok&&(dec.errorPositions.indexOf(i)>=0||dec.erasurePositions.indexOf(i)>=0)&&
+       (read.erasures.indexOf(i)>=0||read.bytes[i]!==enc.codeword[i]))cls+=" fixed";
+    d.className=cls;d.title="byte #"+i+(i>=enc.k?" (ECC)":" (data)");
+    d.innerHTML=hex(read.bytes[i])+"<small>#"+i+"</small>";
+    br.appendChild(d);
+  }
+  /* syndromes */
+  var sr=$("synRow");sr.innerHTML="";
+  dec.syndromes.forEach(function(v,idx){
+    var d=document.createElement("div");
+    d.className="byte"+(v===0?" fixed":" error");
+    d.innerHTML=hex(v)+"<small>S"+idx+"</small>";sr.appendChild(d);
+  });
+  var out=$("decodeOut"),original=$("msgIn").value;
+  if(e===0&&s===0){
+    out.innerHTML='<div class="okbox">✅ 無損壞，校驗子全為 0。訊息：<span class="bigmsg"></span></div>';
+    out.querySelector(".bigmsg").textContent=decodeDataBytes(enc.data);
+  }else if(dec.ok){
+    var recovered=decodeDataBytes(dec.corrected.slice(0,enc.k));
+    var matches=(dec.corrected.join(",")===enc.codeword.join(","));
+    if(matches){
+      out.innerHTML='<div class="okbox">✅ <strong>復原成功！</strong>解碼器定位並修正了 '+
+        dec.errorPositions.length+' 個錯誤 byte'+(dec.erasurePositions.length?'、補回 '+dec.erasurePositions.length+' 個抹除 byte':'')+
+        '（2e+s = '+(2*e+s)+' ≤ '+enc.nsym+'）。<br>復原訊息：<span class="bigmsg"></span></div>';
+    }else{
+      out.innerHTML='<div class="failbox">⚠️ <strong>誤校正（miscorrection）！</strong>損壞超過容量，解碼器找到另一組合合法碼字'+
+        '（校驗子全為 0），卻不是原文。真實接收端無從察覺——這是錯誤更正碼的固有風險。<br>解出訊息：<span class="bigmsg"></span></div>';
+    }
+    out.querySelector(".bigmsg").textContent=recovered;
+  }else{
+    out.innerHTML='<div class="failbox">❌ <strong>解碼失敗</strong>：'+dec.reason+'。2e+s = '+(2*e+s)+
+      '，容量 nsym = '+enc.nsym+'。提高 ECC 等級、減少損壞，或把「翻轉」改成「抹除」（便宜一半）再試。</div>';
+  }
+}
+function applyRandom(mode,blob){
+  var pct=+$("dmgRange").value;
+  /* reset modules first */
+  state.modules=modulesFromCodeword(state.enc.codeword);
+  state.damage=blob?randomBlobDamage(pct,mode,Math.random,state.enc.n)
+                   :randomDamage(pct,mode,Math.random,state.enc.n);
+  if(mode==="flip")Object.keys(state.damage).forEach(function(key){
+    var p=key.split(",");state.modules[+p[0]][+p[1]]^=1;});
+  refreshCells();updateDecode();
+}
+document.querySelectorAll(".lvl").forEach(function(b){b.addEventListener("click",function(){state.level=b.dataset.level;encode();});});
+document.querySelectorAll(".brush").forEach(function(b){b.addEventListener("click",function(){
+  state.brush=b.dataset.brush;
+  document.querySelectorAll(".brush").forEach(function(x){x.classList.toggle("on",x===b);});});});
+document.querySelectorAll(".bsize").forEach(function(b){b.addEventListener("click",function(){
+  state.brushSize=+b.dataset.size;
+  document.querySelectorAll(".bsize").forEach(function(x){x.classList.toggle("on",x===b);});});});
+$("encodeBtn").addEventListener("click",encode);
+$("msgIn").addEventListener("change",encode);
+$("dmgRange").addEventListener("input",function(){$("dmgLab").textContent=$("dmgRange").value+"%";});
+$("randEraseBtn").addEventListener("click",function(){applyRandom("erase",true);});
+$("randFlipBtn").addEventListener("click",function(){applyRandom("flip",true);});
+$("randScatterBtn").addEventListener("click",function(){applyRandom("erase",false);});
+$("clearBtn").addEventListener("click",function(){
+  state.modules=modulesFromCodeword(state.enc.codeword);state.damage={};
+  refreshCells();updateDecode();});
+bindGrid();
+encode();
+</script>
+</body>
+</html>
